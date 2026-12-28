@@ -22,7 +22,7 @@ defmodule Rankex do
     - Top N results in different formats:
       - :tuples : [{{score, id}, detail}, ...]
       - :map_list : [%{id: id, detail: detail, score: score}, ...]
-      - :position_map : %{1: %{id: id, detail: detail, score: score}, 2: ...}
+      - :position_map : %{1 => %{id: id, detail: detail, score: score}, 2 => ...}
       - :score_position_map : %{score_value => %{id: id, detail: detail, position: position, tied: tied}, ...}
 
   # Benchmarking
@@ -211,12 +211,14 @@ defmodule Rankex do
   format for the modes:
   :tuples : [{{score, id}, detail}, ...]
   :map_list : [%{id: id, detail: detail, score: score}, ...]
-  :position_map : %{1: %{id: id, detail: detail, score: score}, 2: ...}
+  :position_map : %{1 => %{id: id, detail: detail, score: score}, 2 => ...}
   :score_position_map : %{score => %{id: id, detail: detail, position: position, tied: tied}, ...}
 
   On :score_position_map, `tied` lists the other items with the same score as
   [%{id: id, detail: detail, position: position}, ...] and is empty when there is no tie.
   All of them share the same position. Only items within the top N are listed.
+
+  When the ranking is empty, returns [] for the list formats and %{} for the map formats.
   """
   def top(num, mode \\ :tuples) do
     top(@table, num, mode)
@@ -225,7 +227,7 @@ defmodule Rankex do
   Returns the top N items of the ranking (for a named table).
   """
   def top(table, num, mode) do
-    :ets.select_reverse(table, [{:_, [], [:'$_']}], num)
+    :ets.select_reverse(table, [{:_, [], [:"$_"]}], num)
     |> format_result(mode)
   end
 
@@ -248,6 +250,7 @@ defmodule Rankex do
     end
   end
 
+  defp format_result(@eot, mode) when mode in [:position_map, :score_position_map], do: %{}
   defp format_result(@eot, _mode), do: []
   defp format_result({records, _cont}, :tuples), do: records
   defp format_result({records, _cont}, :map_list) do

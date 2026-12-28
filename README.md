@@ -25,7 +25,7 @@ Supports:
   - Top N results in different formats:
     - :tuples : [{{score, id}, detail}, ...]
     - :map_list : [%{id: id, detail: detail, score: score}, ...]
-    - :position_map : %{1: %{id: id, detail: detail, score: score}, 2: ...}
+    - :position_map : %{1 => %{id: id, detail: detail, score: score}, 2 => ...}
     - :score_position_map : %{score_value => %{id: id, detail: detail, position: position, tied: tied}, ...}
 
 Tied scores share the best position among them: scores 30, 20, 20 and 10 are in positions 1, 2, 2 and 4.
@@ -44,18 +44,16 @@ Running on Intel(R) Core(TM) i7-8550U CPU @ 1.80GHz and DDR4 2400 MT/s
 
 ## Installation
 
-If [available in Hex](https://hex.pm/docs/publish), the package can be installed
-by adding `benchmarking` to your list of dependencies in `mix.exs`:
+The package is [available in Hex](https://hex.pm/packages/rankex) and can be installed
+by adding `rankex` to your list of dependencies in `mix.exs`:
 
 ```elixir
 def deps do
   [
-    {:rankex, "~> 0.1.0"}
+    {:rankex, "~> 0.1.4"}
   ]
 end
 ```
 
-Documentation can be generated with [ExDoc](https://github.com/elixir-lang/ex_doc)
-and published on [HexDocs](https://hexdocs.pm). Once published, the docs can
-be found at [https://hexdocs.pm/benchmarking](https://hexdocs.pm/benchmarking).
+Documentation can be found at [https://rankex.hexdocs.pm](https://rankex.hexdocs.pm/).
 
