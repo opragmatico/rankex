@@ -217,6 +217,51 @@ defmodule RankexTest do
     assert nil == Rankex.position_by_id(id1)
   end
 
+  test "delete/2 returns false and keeps the item when the previous score is wrong" do
+    Rankex.init()
+    id1 = 1001
+    unknown_id = 1002
+    Rankex.insert(id1, 30, "name1")
+
+    assert false == Rankex.delete(id1, 20)
+    assert false == Rankex.delete(unknown_id, 30)
+    assert [{{30, id1}, "name1"}] == Rankex.top(5)
+
+    assert true == Rankex.delete(id1, 30)
+    assert false == Rankex.delete(id1, 30)
+    assert [] == Rankex.top(5)
+  end
+
+  test "update/4 adds the item when it is not in the ranking" do
+    Rankex.init()
+    id1 = 1001
+    id2 = 1002
+    Rankex.insert(id1, 30, "name1")
+
+    assert true == Rankex.update(id2, 0, 50, "name2")
+    assert [{{50, id2}, "name2"}, {{30, id1}, "name1"}] == Rankex.top(5)
+
+    assert true == Rankex.update(id2, 50, 20, "changed")
+    assert [{{30, id1}, "name1"}, {{20, id2}, "changed"}] == Rankex.top(5)
+    # same score, only the detail changes
+    assert true == Rankex.update(id2, 20, 20, "name2")
+    assert [{{30, id1}, "name1"}, {{20, id2}, "name2"}] == Rankex.top(5)
+  end
+
+  test "update/5 and delete/3 use the named table" do
+    Rankex.init()
+    Rankex.init(:rankex_named)
+    id1 = 1001
+    Rankex.insert(id1, 30, "default")
+    Rankex.insert(:rankex_named, id1, 10, "named")
+
+    assert true == Rankex.update(:rankex_named, id1, 10, 50, "named")
+    assert false == Rankex.delete(:rankex_named, id1, 10)
+    assert true == Rankex.delete(:rankex_named, id1, 50)
+    assert 0 == Rankex.size(:rankex_named)
+    assert [{{30, id1}, "default"}] == Rankex.top(5)
+  end
+
   test "[float score] top/1 (:tuples)" do
     Rankex.init()
     id1 = random_id()

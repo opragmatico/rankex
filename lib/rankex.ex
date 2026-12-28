@@ -70,15 +70,18 @@ defmodule Rankex do
 
   @doc """
   Deletes item from ranking.
+
+  Returns false, without deleting anything, when the item is not in the ranking with
+  `prev_score`.
   """
-  def delete(id, prev_stored_score) do
-    delete(@table, id, prev_stored_score)
+  def delete(id, prev_score) do
+    delete(@table, id, prev_score)
   end
   @doc """
   Deletes item from ranking (of named table).
   """
-  def delete(table, id, prev_stored_score) do
-    :ets.delete(table, {prev_stored_score, id})
+  def delete(table, id, prev_score) do
+    :ets.take(table, {prev_score, id}) != []
   end
 
   @doc """
@@ -136,17 +139,20 @@ defmodule Rankex do
   end
 
   @doc """
-  Updates score and position of an item on ranking.
+  Updates score and position of an item on ranking, or adds the item when it is not there.
+
+  `prev_score` must be the current score of an item that is already in the ranking.
+  With any other score the previous entry is not found, so it is kept along with the new one.
   """
-  def update(id, prev_stored_score, new_score, detail) do
-    update(@table, id, prev_stored_score, new_score, detail)
+  def update(id, prev_score, new_score, detail) do
+    update(@table, id, prev_score, new_score, detail)
   end
   @doc """
-  Updates score and position of an item on ranking (of named table).
+  Updates score and position of an item on ranking, or adds it (of named table).
   """
-  def update(table, id, prev_stored_score, new_score, detail) do
-    :ets.delete(table, {prev_stored_score, id})
-    :ets.insert(table, {{new_score, id}, detail})
+  def update(table, id, prev_score, new_score, detail) do
+    delete(table, id, prev_score)
+    insert(table, id, new_score, detail)
   end
 
   @doc """
