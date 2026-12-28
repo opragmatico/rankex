@@ -381,6 +381,14 @@ defmodule RankexTest do
     assert first.detail == detail1
   end
 
+  test "top/2 returns an empty collection of each format when the ranking is empty" do
+    Rankex.init()
+    assert [] == Rankex.top(5, :tuples)
+    assert [] == Rankex.top(5, :map_list)
+    assert %{} == Rankex.top(5, :position_map)
+    assert %{} == Rankex.top(5, :score_position_map)
+  end
+
   test "top/2 (:score_position_map) keeps all tied items" do
     Rankex.init()
     [id1, id2, id3, id4, id5] = [1001, 1002, 1003, 1004, 1005]
