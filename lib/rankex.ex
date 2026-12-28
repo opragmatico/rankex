@@ -139,19 +139,20 @@ defmodule Rankex do
   end
 
   @doc """
-  Updates score and position of an item on ranking.
+  Updates score and position of an item on ranking, or adds the item when it is not there.
 
-  Returns false, without changing the ranking, when the item is not there with
-  `prev_stored_score`. Use insert/3 to add a new item.
+  `prev_stored_score` must be the current score of an item that is already in the ranking.
+  With any other score the previous entry is not found, so it is kept along with the new one.
   """
   def update(id, prev_stored_score, new_score, detail) do
     update(@table, id, prev_stored_score, new_score, detail)
   end
   @doc """
-  Updates score and position of an item on ranking (of named table).
+  Updates score and position of an item on ranking, or adds it (of named table).
   """
   def update(table, id, prev_stored_score, new_score, detail) do
-    delete(table, id, prev_stored_score) and insert(table, id, new_score, detail)
+    delete(table, id, prev_stored_score)
+    insert(table, id, new_score, detail)
   end
 
   @doc """
