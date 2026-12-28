@@ -251,6 +251,109 @@ defmodule RankexTest do
     assert 1 == Rankex.position_by_id(id3)
   end
 
+  test "[index] insert replaces the previous entry of the id" do
+    Rankex.init(:rankex_named, index: true)
+    [id1, id2] = [1001, 1002]
+    assert true == Rankex.insert(:rankex_named, id1, 30, "name1")
+    assert true == Rankex.insert(:rankex_named, id2, 40, "name2")
+    assert true == Rankex.insert(:rankex_named, id1, 50, "changed")
+    assert [{{50, id1}, "changed"}, {{40, id2}, "name2"}] == Rankex.top(:rankex_named, 5, :tuples)
+
+    # same score, only the detail changes, also when it is an equal float
+    assert true == Rankex.insert(:rankex_named, id1, 50, "name1")
+    assert true == Rankex.insert(:rankex_named, id1, 50.0, "name1")
+    assert [{{50.0, id1}, "name1"}, {{40, id2}, "name2"}] == Rankex.top(:rankex_named, 5, :tuples)
+    assert true == Rankex.insert(:rankex_named, id1, 10, "name1")
+    assert [{{40, id2}, "name2"}, {{10, id1}, "name1"}] == Rankex.top(:rankex_named, 5, :tuples)
+  end
+
+  test "[index] insert_many keeps the last entry of each id" do
+    Rankex.init(:rankex_named, index: true)
+    [id1, id2] = [1001, 1002]
+    Rankex.insert(:rankex_named, id1, 10, "old")
+    assert true == Rankex.insert_many(:rankex_named, [
+      {{30, id1}, "name1"}, {{40, id2}, "old"}, {{20, id2}, "name2"}
+    ])
+    assert [{{30, id1}, "name1"}, {{20, id2}, "name2"}] == Rankex.top(:rankex_named, 5, :tuples)
+  end
+
+  test "[index] update with a wrong previous score does not duplicate the item" do
+    Rankex.init(:rankex_named, index: true)
+    id1 = 1001
+    assert true == Rankex.update(:rankex_named, id1, 0, 30, "name1")
+    assert true == Rankex.update(:rankex_named, id1, 20, 50, "name1")
+    assert [{{50, id1}, "name1"}] == Rankex.top(:rankex_named, 5, :tuples)
+    assert true == Rankex.update(:rankex_named, id1, 50, 40, "name1")
+    assert [{{40, id1}, "name1"}] == Rankex.top(:rankex_named, 5, :tuples)
+  end
+
+  test "[index] concurrent inserts leave each id only once" do
+    Rankex.init(:rankex_named, index: true)
+    ids = [1001, 1002, 1003]
+
+    1..8
+    |> Enum.map(fn _ ->
+      Task.async(fn ->
+        for _ <- 1..500, do: Rankex.insert(:rankex_named, Enum.random(ids), random_score(), "name")
+      end)
+    end)
+    |> Enum.each(&Task.await/1)
+
+    ranking = Rankex.top(:rankex_named, 5, :map_list)
+    assert ids == ranking |> Enum.map(&(&1.id)) |> Enum.sort()
+    for item <- ranking, do: assert item.score == Rankex.score_by_id(:rankex_named, item.id)
+  end
+
+  test "score_by_id, position_by_id and delete_by_id with and without index" do
+    for opts <- [[], [index: true]] do
+      Rankex.init(:rankex_named, opts)
+      [id1, id2, unknown_id] = [1001, 1002, 1003]
+      Rankex.insert(:rankex_named, id1, 30, "name1")
+      Rankex.insert(:rankex_named, id2, 0, "name2")
+
+      assert 30 == Rankex.score_by_id(:rankex_named, id1)
+      assert 0 == Rankex.score_by_id(:rankex_named, id2)
+      assert nil == Rankex.score_by_id(:rankex_named, unknown_id)
+      assert 2 == Rankex.position_by_id(:rankex_named, id2)
+      assert nil == Rankex.position_by_id(:rankex_named, unknown_id)
+
+      assert true == Rankex.delete_by_id(:rankex_named, id1)
+      assert false == Rankex.delete_by_id(:rankex_named, id1)
+      assert 1 == Rankex.position_by_id(:rankex_named, id2)
+      assert false == Rankex.delete(:rankex_named, id2, 10)
+      assert 0 == Rankex.score_by_id(:rankex_named, id2)
+      assert true == Rankex.delete(:rankex_named, id2, 0)
+      assert nil == Rankex.score_by_id(:rankex_named, id2)
+      assert 0 == Rankex.size(:rankex_named)
+      :ets.delete(:rankex_named)
+    end
+  end
+
+  test "position_by_id/1 beyond the positions it walks" do
+    Rankex.init()
+    size = 10_100
+    Rankex.insert_many(for id <- 1..size, do: {{id, id}, "name"})
+    for position <- [1, 9_999, 10_000, 10_001, size] do
+      assert position == Rankex.position_by_id(size - position + 1)
+    end
+  end
+
+  test "supervised table with index" do
+    start_supervisor([{Rankex, index: true}], :one_for_one)
+    id1 = 1001
+    Rankex.insert(id1, 30, "name1")
+    Rankex.insert(id1, 50, "name1")
+    assert [{{50, id1}, "name1"}] == Rankex.top(5)
+    assert 50 == Rankex.score_by_id(id1)
+
+    # the same table created without index does not use the old one
+    stop_supervised(:rankings)
+    Rankex.init()
+    Rankex.insert(id1, 10, "name1")
+    assert 10 == Rankex.score_by_id(id1)
+    assert true == Rankex.delete_by_id(id1)
+  end
+
   test "leader/0" do
     Rankex.init()
     %{id_score_list: id_score_list, sorted_list: sorted_list} = fixture(@min_sample_size)

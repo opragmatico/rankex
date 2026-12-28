@@ -48,6 +48,22 @@ Rankex.insert(:game, 1001, 30, "name1")
 
 Any process can then use them. The supervisor owns the tables, so they are kept in memory until it stops.
 
+## Index
+
+With `index: true`, the score of each id is also kept in a second table:
+
+```elixir
+{Rankex, name: :game, index: true}
+
+Rankex.insert(:game, 1001, 30, "name1")
+Rankex.insert(:game, 1001, 50, "name1")   # replaces the previous entry
+Rankex.score_by_id(:game, 1001)           # 50
+Rankex.position_by_id(:game, 1001)        # 1
+Rankex.delete_by_id(:game, 1001)
+```
+
+There is no need for the previous score and an id is never left in the ranking twice. It takes more memory and makes insert, update and delete slower.
+
 # Benchmarking
 
 insert/3 for 10000 items: 30ms
