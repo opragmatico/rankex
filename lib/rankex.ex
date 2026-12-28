@@ -70,6 +70,9 @@ defmodule Rankex do
 
   @doc """
   Deletes item from ranking.
+
+  Returns false, without deleting anything, when the item is not in the ranking with
+  `prev_stored_score`.
   """
   def delete(id, prev_stored_score) do
     delete(@table, id, prev_stored_score)
@@ -78,7 +81,7 @@ defmodule Rankex do
   Deletes item from ranking (of named table).
   """
   def delete(table, id, prev_stored_score) do
-    :ets.delete(table, {prev_stored_score, id})
+    :ets.take(table, {prev_stored_score, id}) != []
   end
 
   @doc """
@@ -137,6 +140,9 @@ defmodule Rankex do
 
   @doc """
   Updates score and position of an item on ranking.
+
+  Returns false, without changing the ranking, when the item is not there with
+  `prev_stored_score`. Use insert/3 to add a new item.
   """
   def update(id, prev_stored_score, new_score, detail) do
     update(@table, id, prev_stored_score, new_score, detail)
@@ -145,8 +151,7 @@ defmodule Rankex do
   Updates score and position of an item on ranking (of named table).
   """
   def update(table, id, prev_stored_score, new_score, detail) do
-    :ets.delete(table, {prev_stored_score, id})
-    :ets.insert(table, {{new_score, id}, detail})
+    delete(table, id, prev_stored_score) and insert(table, id, new_score, detail)
   end
 
   @doc """

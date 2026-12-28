@@ -217,6 +217,67 @@ defmodule RankexTest do
     assert nil == Rankex.position_by_id(id1)
   end
 
+  test "delete/2 returns false and keeps the item when the previous score is wrong" do
+    Rankex.init()
+    id1 = 1001
+    unknown_id = 1002
+    Rankex.insert(id1, 30, "name1")
+
+    assert false == Rankex.delete(id1, 20)
+    assert false == Rankex.delete(unknown_id, 30)
+    assert [{{30, id1}, "name1"}] == Rankex.top(5)
+
+    assert true == Rankex.delete(id1, 30)
+    assert false == Rankex.delete(id1, 30)
+    assert [] == Rankex.top(5)
+  end
+
+  test "update/4 returns false and keeps the ranking when the previous score is wrong" do
+    Rankex.init()
+    id1 = 1001
+    unknown_id = 1002
+    Rankex.insert(id1, 30, "name1")
+
+    assert false == Rankex.update(id1, 20, 50, "changed")
+    assert false == Rankex.update(unknown_id, 30, 50, "name2")
+    assert [{{30, id1}, "name1"}] == Rankex.top(5)
+
+    assert true == Rankex.update(id1, 30, 50, "changed")
+    assert [{{50, id1}, "changed"}] == Rankex.top(5)
+    # same score, only the detail changes
+    assert true == Rankex.update(id1, 50, 50, "name1")
+    assert [{{50, id1}, "name1"}] == Rankex.top(5)
+  end
+
+  test "update/5 and delete/3 use the named table" do
+    Rankex.init()
+    Rankex.init(:rankex_named)
+    id1 = 1001
+    Rankex.insert(id1, 30, "default")
+    Rankex.insert(:rankex_named, id1, 10, "named")
+
+    assert false == Rankex.update(:rankex_named, id1, 30, 50, "named")
+    assert true == Rankex.update(:rankex_named, id1, 10, 50, "named")
+    assert false == Rankex.delete(:rankex_named, id1, 10)
+    assert true == Rankex.delete(:rankex_named, id1, 50)
+    assert 0 == Rankex.size(:rankex_named)
+    assert [{{30, id1}, "default"}] == Rankex.top(5)
+  end
+
+  test "concurrent update/4 with the same previous score changes the item only once" do
+    Rankex.init()
+    id1 = 1001
+    Rankex.insert(id1, 0, "name1")
+
+    results =
+      1..100
+      |> Enum.map(fn score -> Task.async(fn -> Rankex.update(id1, 0, score, "name1") end) end)
+      |> Enum.map(&Task.await/1)
+
+    assert 1 == Enum.count(results, &(&1))
+    assert 1 == Rankex.size()
+  end
+
   test "[float score] top/1 (:tuples)" do
     Rankex.init()
     id1 = random_id()

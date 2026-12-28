@@ -12,6 +12,7 @@ This way all operations regarding sorting is given for granted within a bulletpr
 
 For performance reasons, update and delete operations require the previous score which 
 allows this mapping (id->score) to be stored in users cache without duplicity.
+They return false, without changing the ranking, when the item is not there with that score.
 
 Supports:
 
