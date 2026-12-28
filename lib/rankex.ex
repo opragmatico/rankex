@@ -23,7 +23,7 @@ defmodule Rankex do
       - :tuples : [{{score, id}, detail}, ...]
       - :map_list : [%{id: id, detail: detail, score: score}, ...]
       - :position_map : %{1: %{id: id, detail: detail, score: score}, 2: ...}
-      - :score_position_map : %{score_value => %{id: id, detail: detail, position: position}, ...}
+      - :score_position_map : %{score_value => %{id: id, detail: detail, position: position, tied: tied}, ...}
 
   # Benchmarking
 
@@ -151,6 +151,11 @@ defmodule Rankex do
 
   @doc """
   Gives the position/rank for an item with given score.
+
+  Tied items share the same position, the best one among them: scores 30, 20, 20 and 10
+  are in positions 1, 2, 2 and 4.
+
+  Returns nil when there is no such score within the first `rank_size` positions.
   """
   def position_in(score, rank_size) do
     position_in(@table, score, rank_size)
@@ -158,10 +163,8 @@ defmodule Rankex do
   @doc """
   Gives the position/rank for an item with given score (in named table).
   """
-  def position_in(table, score, rank_size) do
-    top(table, rank_size, :score_position_map)
-    |> Map.get(score)
-    |> Map.get(:position)
+  def position_in(table, score, rank_size) when is_number(score) and is_integer(rank_size) do
+    find_position(table, :ets.last(table), score, 1, rank_size)
   end
 
   @doc """
@@ -209,7 +212,11 @@ defmodule Rankex do
   :tuples : [{{score, id}, detail}, ...]
   :map_list : [%{id: id, detail: detail, score: score}, ...]
   :position_map : %{1: %{id: id, detail: detail, score: score}, 2: ...}
-  :score_position_map : %{score: %{id: id, detail: detail, position: position}, 2: ...}
+  :score_position_map : %{score => %{id: id, detail: detail, position: position, tied: tied}, ...}
+
+  On :score_position_map, `tied` lists the other items with the same score as
+  [%{id: id, detail: detail, position: position}, ...] and is empty when there is no tie.
+  All of them share the same position. Only items within the top N are listed.
   """
   def top(num, mode \\ :tuples) do
     top(@table, num, mode)
@@ -225,6 +232,22 @@ defmodule Rankex do
   #
   # Internal
   #
+
+  # Walks down from the leader until the score is found. The first item found is the best
+  # positioned among the tied ones.
+  defp find_position(_table, _key, _score, position, rank_size) when position > rank_size, do: nil
+  defp find_position(_table, @eot, _score, _position, _rank_size), do: nil
+  defp find_position(table, {current_score, _id} = key, score, position, rank_size) do
+    cond do
+      current_score > score ->
+        find_position(table, :ets.prev(table, key), score, position + 1, rank_size)
+      current_score == score ->
+        position
+      true ->
+        nil
+    end
+  end
+
   defp format_result(@eot, _mode), do: []
   defp format_result({records, _cont}, :tuples), do: records
   defp format_result({records, _cont}, :map_list) do
@@ -252,17 +275,27 @@ defmodule Rankex do
     |> elem(1)
   end
   defp format_result({records, _cont}, :score_position_map) do
-    Enum.reduce(records, {1, %{}},
-      fn {{score, id}, detail}, {position, acc} ->
-        new_acc =
-          Map.put(acc, score,
-            %{
-              id: id,
-              detail: detail,
-              position: position
-            })
-        {position+1, new_acc}
+    records
+    |> with_tied_positions()
+    |> Enum.group_by(
+      fn {{{score, _id}, _detail}, _position} -> score end,
+      fn {{{_score, id}, detail}, position} -> %{id: id, detail: detail, position: position} end)
+    |> Map.new(fn {score, [first | tied]} -> {score, Map.put(first, :tied, tied)} end)
+  end
+
+  # Pairs each record with its position, repeating the position for tied scores.
+  defp with_tied_positions(records) do
+    records
+    |> Enum.with_index(1)
+    |> Enum.map_reduce(nil,
+      fn {{{score, _id}, _detail} = record, index}, previous ->
+        position =
+          case previous do
+            {previous_score, previous_position} when previous_score == score -> previous_position
+            _ -> index
+          end
+        {{record, position}, {score, position}}
       end)
-    |> elem(1)
+    |> elem(0)
   end
 end

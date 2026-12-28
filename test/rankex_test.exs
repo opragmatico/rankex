@@ -82,12 +82,60 @@ defmodule RankexTest do
         position1 = Rankex.position_in(score, @min_sample_size)
         position2 = Rankex.position_by_id(id)
 
-        # assert position1 == position2
+        assert position1 == position2
         assert Enum.any?(Map.get(score_pos_map, score), fn pos -> pos == position1 end)
         if Map.get(id_pos_map, id) == position2 do
           assert Enum.any?(Rankex.all_with(score), &(&1 == id))
         end
       end)
+  end
+
+  test "position_in/2 returns nil when the ranking is empty" do
+    Rankex.init()
+    assert nil == Rankex.position_in(10, 5)
+  end
+
+  test "position_in/2 returns nil when the score is not within rank_size" do
+    Rankex.init()
+    Rankex.insert_many([{{30, 1}, "a"}, {{20, 2}, "b"}, {{10, 3}, "c"}])
+
+    assert 3 == Rankex.position_in(10, 3)
+    assert nil == Rankex.position_in(10, 2)
+    # absent scores: above the leader, between items and below the last one
+    assert nil == Rankex.position_in(40, 3)
+    assert nil == Rankex.position_in(25, 3)
+    assert nil == Rankex.position_in(5, 10)
+  end
+
+  test "position_in/2 rejects a table name given as score" do
+    Rankex.init()
+    assert_raise FunctionClauseError, fn -> Rankex.position_in(:rankex_table, 10) end
+  end
+
+  test "position_in/3 uses the named table" do
+    Rankex.init()
+    Rankex.init(:rankex_named)
+    Rankex.insert(:rankex_named, 1, 30, "a")
+    Rankex.insert(:rankex_named, 2, 20, "b")
+
+    assert 2 == Rankex.position_in(:rankex_named, 20, 10)
+    assert nil == Rankex.position_in(20, 10)
+  end
+
+  test "tied scores share the same position" do
+    Rankex.init()
+    Rankex.insert_many([
+      {{30, 1}, "a"}, {{20, 2}, "b"}, {{20.0, 3}, "c"}, {{20, 4}, "d"}, {{10, 5}, "e"}
+    ])
+
+    assert 1 == Rankex.position_in(30, 10)
+    assert 2 == Rankex.position_in(20, 10)
+    assert 2 == Rankex.position_in(20.0, 10)
+    assert 5 == Rankex.position_in(10, 10)
+    assert [1, 2, 2, 2, 5] == Enum.map(1..5, &Rankex.position_by_id/1)
+
+    # a tie is found even when rank_size cuts it
+    assert 2 == Rankex.position_in(20, 2)
   end
 
   test "[float score] insert/3, position_in/2 and position_by_id/1" do
@@ -324,6 +372,35 @@ defmodule RankexTest do
     assert first.id == id1
     assert first.position == 1
     assert first.detail == detail1
+  end
+
+  test "top/2 (:score_position_map) keeps all tied items" do
+    Rankex.init()
+    Rankex.insert_many([
+      {{30, 1}, "a"}, {{20, 2}, "b"}, {{20, 3}, "c"}, {{20, 4}, "d"}, {{10, 5}, "e"}
+    ])
+
+    assert Rankex.top(10, :score_position_map) == %{
+      30 => %{id: 1, detail: "a", position: 1, tied: []},
+      20 => %{id: 4, detail: "d", position: 2, tied: [
+        %{id: 3, detail: "c", position: 2},
+        %{id: 2, detail: "b", position: 2}
+      ]},
+      10 => %{id: 5, detail: "e", position: 5, tied: []}
+    }
+
+    # only the top N are listed
+    assert %{20 => %{id: 4, position: 2, tied: [%{id: 3}]}} = Rankex.top(3, :score_position_map)
+  end
+
+  test "top/2 (:score_position_map) shares the position among equal integer and float scores" do
+    Rankex.init()
+    Rankex.insert_many([{{20, 1}, "a"}, {{20.0, 2}, "b"}, {{10, 3}, "c"}])
+
+    ranking = Rankex.top(10, :score_position_map)
+    assert Map.get(ranking, 20.0).position == 1
+    assert Map.get(ranking, 20).position == 1
+    assert Map.get(ranking, 10).position == 3
   end
 
   test "timed massive insert/3 for #{@massive_insert} items" do

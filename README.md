@@ -26,7 +26,9 @@ Supports:
     - :tuples : [{{score, id}, detail}, ...]
     - :map_list : [%{id: id, detail: detail, score: score}, ...]
     - :position_map : %{1: %{id: id, detail: detail, score: score}, 2: ...}
-    - :score_position_map : %{score_value => %{id: id, detail: detail, position: position}, ...}
+    - :score_position_map : %{score_value => %{id: id, detail: detail, position: position, tied: tied}, ...}
+
+Tied scores share the best position among them: scores 30, 20, 20 and 10 are in positions 1, 2, 2 and 4.
   
 # Benchmarking
 
