@@ -38,7 +38,8 @@ defmodule Rankex do
       Rankex.insert(1001, 30, "name1")
       Rankex.insert(:game, 1001, 30, "name1")
 
-  Any process can then use them. They are kept in memory, so they start empty after a restart.
+  Any process can then use them. The supervisor owns the tables, so they are kept in memory
+  until it stops.
 
   # Benchmarking
 
@@ -61,6 +62,9 @@ defmodule Rankex do
 
   Options:
   name: table name (optional, uses the default table when not given).
+
+  The table belongs to the supervisor and there is no process for it. So it is kept when other
+  children crash, and it is only deleted when the supervisor stops, not by terminating this child.
   """
   def child_spec(opts) do
     %{
@@ -70,12 +74,16 @@ defmodule Rankex do
   end
 
   @doc """
-  Starts a process that creates the table and keeps it until the process exits.
+  Creates the table for the supervisor that calls it and returns :ignore, as there is no
+  process to start.
 
   Takes the same options as child_spec/1.
   """
   def start_link(opts \\ []) do
-    Agent.start_link(__MODULE__, :init, [Keyword.get(opts, :name, @table)])
+    table = Keyword.get(opts, :name, @table)
+    # It runs in the supervisor, which already owns the table when it restarts its children.
+    if :ets.info(table, :owner) != self(), do: init(table)
+    :ignore
   end
 
   @doc """

@@ -46,7 +46,7 @@ Rankex.insert(1001, 30, "name1")
 Rankex.insert(:game, 1001, 30, "name1")
 ```
 
-Any process can then use them. They are kept in memory, so they start empty after a restart.
+Any process can then use them. The supervisor owns the tables, so they are kept in memory until it stops.
 
 # Benchmarking
 
