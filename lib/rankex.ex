@@ -227,10 +227,8 @@ defmodule Rankex do
   Returns the top N items of the ranking (for a named table).
   """
   def top(table, num, mode) do
-    case :ets.select_reverse(table, [{:_, [], [:"$_"]}], num) do
-      {records, _cont} -> format_result(records, mode)
-      @eot -> format_result([], mode)
-    end
+    :ets.select_reverse(table, [{:_, [], [:"$_"]}], num)
+    |> format_result(mode)
   end
 
   #
@@ -252,8 +250,10 @@ defmodule Rankex do
     end
   end
 
-  defp format_result(records, :tuples), do: records
-  defp format_result(records, :map_list) do
+  defp format_result(@eot, mode) when mode in [:position_map, :score_position_map], do: %{}
+  defp format_result(@eot, _mode), do: []
+  defp format_result({records, _cont}, :tuples), do: records
+  defp format_result({records, _cont}, :map_list) do
     Enum.map(records,
       fn {{score, id}, detail} ->
         %{
@@ -263,7 +263,7 @@ defmodule Rankex do
         }
       end)
   end
-  defp format_result(records, :position_map) do
+  defp format_result({records, _cont}, :position_map) do
     Enum.reduce(records, {1, %{}},
       fn {{score, id}, detail}, {position, acc} ->
         new_acc =
@@ -277,7 +277,7 @@ defmodule Rankex do
       end)
     |> elem(1)
   end
-  defp format_result(records, :score_position_map) do
+  defp format_result({records, _cont}, :score_position_map) do
     records
     |> with_tied_positions()
     |> Enum.group_by(
