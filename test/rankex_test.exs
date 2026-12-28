@@ -34,6 +34,43 @@ defmodule RankexTest do
     assert [id1, id3] == Rankex.all_with(score1)
   end
 
+  test "supervised tables are shared by all processes until they are stopped" do
+    start_supervised!(Rankex)
+    start_supervised!({Rankex, name: :rankex_named})
+    id1 = 1001
+
+    # the table does not belong to the process that uses it
+    Task.await(Task.async(fn -> Rankex.insert(id1, 30, "default") end))
+    Task.await(Task.async(fn -> Rankex.insert(:rankex_named, id1, 10, "named") end))
+    assert [{{30, id1}, "default"}] == Rankex.top(5)
+    assert [{{10, id1}, "named"}] == Rankex.top(:rankex_named, 5, :tuples)
+
+    stop_supervised({Rankex, :rankex_named})
+    assert :undefined == Rankex.size(:rankex_named)
+    assert 1 == Rankex.size()
+  end
+
+  test "supervised table is created again, empty, when its process is killed" do
+    silence_logs()
+    pid = start_supervised!({Rankex, name: :rankex_named})
+    Rankex.insert(:rankex_named, 1001, 30, "name1")
+
+    Process.exit(pid, :kill)
+    wait_until(fn -> :ets.info(:rankex_named, :owner) not in [pid, :undefined] end)
+    assert 0 == Rankex.size(:rankex_named)
+    assert true == Rankex.insert(:rankex_named, 1001, 30, "name1")
+  end
+
+  test "start_link/1 fails when the table already exists" do
+    silence_logs()
+    Process.flag(:trap_exit, true)
+    Rankex.init(:rankex_named)
+    Rankex.insert(:rankex_named, 1001, 30, "name1")
+
+    assert {:error, {:badarg, _stack}} = Rankex.start_link(name: :rankex_named)
+    assert 1 == Rankex.size(:rankex_named)
+  end
+
   test "insert_all/1 and top/1" do
     Rankex.init()
 
@@ -532,6 +569,22 @@ defmodule RankexTest do
   #
   # Internal
   #
+  defp silence_logs do
+    %{level: level} = :logger.get_primary_config()
+    :logger.set_primary_config(:level, :none)
+    on_exit(fn -> :logger.set_primary_config(:level, level) end)
+  end
+
+  defp wait_until(condition, retries \\ 100) do
+    cond do
+      condition.() -> :ok
+      retries == 0 -> flunk("condition not met in time")
+      true ->
+        Process.sleep(10)
+        wait_until(condition, retries - 1)
+    end
+  end
+
   defp random_id, do: Enum.random(10_000_000_000_000_000..99_999_999_999_999_999)
   defp random_score(size \\ :normal)
   defp random_score(:normal), do: Enum.random(-100_000_000..100_000_000)

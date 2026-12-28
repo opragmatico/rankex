@@ -31,6 +31,23 @@ Supports:
 
 Tied scores share the best position among them: scores 30, 20, 20 and 10 are in positions 1, 2, 2 and 4.
   
+# Usage
+
+Add the rankings to your supervision tree:
+
+```elixir
+children = [
+  Rankex,                 # default table
+  {Rankex, name: :game}   # named table
+]
+Supervisor.start_link(children, strategy: :one_for_one)
+
+Rankex.insert(1001, 30, "name1")
+Rankex.insert(:game, 1001, 30, "name1")
+```
+
+Any process can then use them. They are kept in memory, so they start empty after a restart.
+
 # Benchmarking
 
 insert/3 for 10000 items: 30ms

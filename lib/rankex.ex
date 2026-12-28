@@ -25,6 +25,21 @@ defmodule Rankex do
       - :position_map : %{1 => %{id: id, detail: detail, score: score}, 2 => ...}
       - :score_position_map : %{score_value => %{id: id, detail: detail, position: position, tied: tied}, ...}
 
+  # Usage
+
+  Add the rankings to your supervision tree:
+
+      children = [
+        Rankex,                 # default table
+        {Rankex, name: :game}   # named table
+      ]
+      Supervisor.start_link(children, strategy: :one_for_one)
+
+      Rankex.insert(1001, 30, "name1")
+      Rankex.insert(:game, 1001, 30, "name1")
+
+  Any process can then use them. They are kept in memory, so they start empty after a restart.
+
   # Benchmarking
 
   insert/3 for 10000 items: 30ms
@@ -42,7 +57,32 @@ defmodule Rankex do
   @eot   :"$end_of_table"
 
   @doc """
+  Child spec to start a ranking in a supervision tree.
+
+  Options:
+  name: table name (optional, uses the default table when not given).
+  """
+  def child_spec(opts) do
+    %{
+      id: {__MODULE__, Keyword.get(opts, :name, @table)},
+      start: {__MODULE__, :start_link, [opts]}
+    }
+  end
+
+  @doc """
+  Starts a process that creates the table and keeps it until the process exits.
+
+  Takes the same options as child_spec/1.
+  """
+  def start_link(opts \\ []) do
+    Agent.start_link(__MODULE__, :init, [Keyword.get(opts, :name, @table)])
+  end
+
+  @doc """
   Creates default table.
+
+  The table is deleted when the process that calls init exits. To keep it in a supervision
+  tree, see child_spec/1.
   """
   def init() do
     init(@table)
