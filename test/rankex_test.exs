@@ -34,6 +34,44 @@ defmodule RankexTest do
     assert [id1, id3] == Rankex.all_with(score1)
   end
 
+  test "supervised tables are shared by all processes until the supervisor stops" do
+    start_supervisor([Rankex, {Rankex, name: :rankex_named}], :one_for_one)
+    id1 = 1001
+
+    # the table does not belong to the process that uses it
+    Task.await(Task.async(fn -> Rankex.insert(id1, 30, "default") end))
+    Task.await(Task.async(fn -> Rankex.insert(:rankex_named, id1, 10, "named") end))
+    assert [{{30, id1}, "default"}] == Rankex.top(5)
+    assert [{{10, id1}, "named"}] == Rankex.top(:rankex_named, 5, :tuples)
+
+    stop_supervised(:rankings)
+    assert :undefined == Rankex.size()
+    assert :undefined == Rankex.size(:rankex_named)
+  end
+
+  test "supervised table is kept when the supervisor restarts all its children" do
+    silence_logs()
+    other = %{id: :other, start: {Agent, :start_link, [fn -> nil end]}}
+    supervisor = start_supervisor([{Rankex, name: :rankex_named}, other], :one_for_all)
+    Rankex.insert(:rankex_named, 1001, 30, "name1")
+
+    pid = child_pid(supervisor, :other)
+    Process.exit(pid, :kill)
+    wait_until(fn -> child_pid(supervisor, :other) not in [pid, :restarting] end)
+    assert [{{30, 1001}, "name1"}] == Rankex.top(:rankex_named, 5, :tuples)
+  end
+
+  test "supervisor does not start when the table belongs to another process" do
+    silence_logs()
+    Process.flag(:trap_exit, true)
+    Rankex.init(:rankex_named)
+    Rankex.insert(:rankex_named, 1001, 30, "name1")
+
+    assert {:error, {:shutdown, {:failed_to_start_child, {Rankex, :rankex_named}, _reason}}} =
+      Supervisor.start_link([{Rankex, name: :rankex_named}], strategy: :one_for_one)
+    assert 1 == Rankex.size(:rankex_named)
+  end
+
   test "insert_all/1 and top/1" do
     Rankex.init()
 
@@ -532,6 +570,35 @@ defmodule RankexTest do
   #
   # Internal
   #
+  defp start_supervisor(children, strategy) do
+    start_supervised!(%{
+      id: :rankings,
+      start: {Supervisor, :start_link, [children, [strategy: strategy]]},
+      type: :supervisor
+    })
+  end
+
+  defp child_pid(supervisor, id) do
+    {_id, pid, _type, _modules} = List.keyfind(Supervisor.which_children(supervisor), id, 0)
+    pid
+  end
+
+  defp silence_logs do
+    %{level: level} = :logger.get_primary_config()
+    :logger.set_primary_config(:level, :none)
+    on_exit(fn -> :logger.set_primary_config(:level, level) end)
+  end
+
+  defp wait_until(condition, retries \\ 100) do
+    cond do
+      condition.() -> :ok
+      retries == 0 -> flunk("condition not met in time")
+      true ->
+        Process.sleep(10)
+        wait_until(condition, retries - 1)
+    end
+  end
+
   defp random_id, do: Enum.random(10_000_000_000_000_000..99_999_999_999_999_999)
   defp random_score(size \\ :normal)
   defp random_score(:normal), do: Enum.random(-100_000_000..100_000_000)

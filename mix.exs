@@ -1,7 +1,7 @@
 defmodule Rankex.MixProject do
   use Mix.Project
 
-  @version "0.1.4"
+  @version "0.2.0"
 
   @description """
   Ranking/leaderboard library based on ETS ordered set for Elixir.
