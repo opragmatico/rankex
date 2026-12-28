@@ -68,7 +68,7 @@ by adding `rankex` to your list of dependencies in `mix.exs`:
 ```elixir
 def deps do
   [
-    {:rankex, "~> 0.1.4"}
+    {:rankex, "~> 0.2.0"}
   ]
 end
 ```
