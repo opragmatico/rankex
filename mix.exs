@@ -28,7 +28,7 @@ defmodule Rankex.MixProject do
     [
       files: ["lib", "mix.exs", "README.md", "LICENSE*"],
       maintainers: ["Rogerio Pontual"],
-      licenses: ["Apache 2.0"],
+      licenses: ["MIT"],
       links: %{"GitHub" => "https://github.com/jyeshe/rankex"}
     ]
   end
