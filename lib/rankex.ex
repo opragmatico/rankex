@@ -41,6 +41,16 @@ defmodule Rankex do
   Any process can then use them. The supervisor owns the tables, so they are kept in memory
   until it stops.
 
+  # Index
+
+  `{Rankex, name: :game, index: true}` also keeps the score of each id in a second table:
+
+    - insert replaces the previous entry of the id, so there is no need for the previous score
+    - an id is never left in the ranking twice, even when update gets a wrong previous score
+    - score_by_id, delete_by_id and position_by_id find the id without scanning the ranking
+
+  It takes more memory and makes insert, update and delete slower.
+
   # Benchmarking
 
   insert/3 for 10000 items: 30ms
@@ -56,12 +66,15 @@ defmodule Rankex do
   """
   @table :rankex_table
   @eot   :"$end_of_table"
+  # position_by_id walks from the leader up to this position, then counting is faster
+  @max_walk 10_000
 
   @doc """
   Child spec to start a ranking in a supervision tree.
 
   Options:
   name: table name (optional, uses the default table when not given).
+  index: true to keep the score of each id in an index (optional, false when not given).
 
   The table belongs to the supervisor and there is no process for it. So it is kept when other
   children crash, and it is only deleted when the supervisor stops, not by terminating this child.
@@ -82,7 +95,7 @@ defmodule Rankex do
   def start_link(opts \\ []) do
     table = Keyword.get(opts, :name, @table)
     # It runs in the supervisor, which already owns the table when it restarts its children.
-    if :ets.info(table, :owner) != self(), do: init(table)
+    if :ets.info(table, :owner) != self(), do: init(table, opts)
     :ignore
   end
 
@@ -97,9 +110,18 @@ defmodule Rankex do
   end
   @doc """
   Creates named table.
+
+  Options:
+  index: true to keep the score of each id in an index (optional, false when not given).
   """
-  def init(table) do
+  def init(table, opts \\ []) do
     :ets.new(table, [:ordered_set, :named_table, :public])
+    if Keyword.get(opts, :index, false) do
+      :persistent_term.put({__MODULE__, table}, :ets.new(:rankex_index, [:set, :public]))
+    else
+      :persistent_term.erase({__MODULE__, table})
+    end
+    table
   end
 
   @doc """
@@ -129,7 +151,31 @@ defmodule Rankex do
   Deletes item from ranking (of named table).
   """
   def delete(table, id, prev_score) do
-    :ets.take(table, {prev_score, id}) != []
+    case :ets.take(table, {prev_score, id}) do
+      [] ->
+        false
+      [{{score, _id}, _detail}] ->
+        index = index(table)
+        if index, do: :ets.delete_object(index, {id, score})
+        true
+    end
+  end
+
+  @doc """
+  Deletes item from ranking with given id.
+
+  Returns false when the id is not in the ranking. Without an index, this is much slower than
+  delete/2 as it scans the ranking.
+  """
+  def delete_by_id(id) do
+    delete_by_id(@table, id)
+  end
+  @doc """
+  Deletes item from ranking with given id (of named table).
+  """
+  def delete_by_id(table, id) do
+    score = score_by_id(table, id)
+    score != nil and delete(table, id, score)
   end
 
   @doc """
@@ -139,6 +185,8 @@ defmodule Rankex do
   id: integer, UUID, etc.
   new_score: integer or float
   detail: might be the name of a person on the raking or any other detail related to the id.
+
+  With an index, it replaces the previous entry of the id.
   """
   def insert(id, new_score, detail) do
     insert(@table, id, new_score, detail)
@@ -148,6 +196,10 @@ defmodule Rankex do
   """
   def insert(table, id, new_score, detail) do
     :ets.insert(table, {{new_score, id}, detail})
+    index = index(table)
+    prev_score = if index, do: swap_score(index, id, new_score)
+    if prev_score != nil and prev_score != new_score, do: :ets.delete(table, {prev_score, id})
+    true
   end
 
   @doc """
@@ -163,7 +215,12 @@ defmodule Rankex do
   Inserts and sorts item on ranking (of named table).
   """
   def insert_many(table, record_list) do
-    :ets.insert(table, record_list)
+    if index(table) do
+      Enum.each(record_list, fn {{score, id}, detail} -> insert(table, id, score, detail) end)
+      true
+    else
+      :ets.insert(table, record_list)
+    end
   end
 
   @doc """
@@ -190,7 +247,8 @@ defmodule Rankex do
   Updates score and position of an item on ranking, or adds the item when it is not there.
 
   `prev_score` must be the current score of an item that is already in the ranking.
-  With any other score the previous entry is not found, so it is kept along with the new one.
+  With any other score the previous entry is not found, so it is kept along with the new one,
+  unless the ranking has an index.
   """
   def update(id, prev_score, new_score, detail) do
     update(@table, id, prev_score, new_score, detail)
@@ -244,26 +302,42 @@ defmodule Rankex do
   @doc """
   Gives the position/rank for an item with given id.
 
-  This is much slower than position/1 once the table is sorted by score.
+  Without an index, this is much slower than position_in/2 as it scans the ranking.
   """
   def position_by_id(id) do
     position_by_id(@table, id)
   end
   @doc """
   Gives the position/rank for an item with given id (in named table).
-
-  This is much slower than position/2 once the table is sorted by score.
   """
   def position_by_id(table, id) do
-    match_list = :ets.match_object(table, {{:_, id}, :_})
-    if [] != match_list do
-      {{score, _id}, _detail} = hd(match_list)
-      count_ms = [{
-        {{:"$1", :_}, :_},
-        [{:>, :"$1", {:const, score}}],
-        [true]
-      }]
-      1 + :ets.select_count(table, count_ms)
+    score = score_by_id(table, id)
+    if score, do: position_in(table, score, @max_walk) || count_position(table, score)
+  end
+
+  @doc """
+  Gives the score of an item with given id or nil.
+
+  Without an index, it scans the ranking.
+  """
+  def score_by_id(id) do
+    score_by_id(@table, id)
+  end
+  @doc """
+  Gives the score of an item with given id or nil (in named table).
+  """
+  def score_by_id(table, id) do
+    index = index(table)
+    if index do
+      case :ets.lookup(index, id) do
+        [{_id, score}] -> score
+        [] -> nil
+      end
+    else
+      case :ets.match(table, {{:"$1", id}, :_}, 1) do
+        {[[score]], _cont} -> score
+        @eot -> nil
+      end
     end
   end
 
@@ -308,6 +382,31 @@ defmodule Rankex do
   #
   # Internal
   #
+
+  # The index is a table of {id, score}. Its reference is in persistent_term as it is read on
+  # every write, even when the ranking has no index.
+  defp index(table), do: :persistent_term.get({__MODULE__, table}, nil)
+
+  # Sets the score of the id and returns the previous one, or nil. It is atomic, so when many
+  # processes write the same id, each previous score is returned (and deleted) only once.
+  defp swap_score(index, id, score) do
+    case :ets.lookup(index, id) do
+      [] ->
+        if :ets.insert_new(index, {id, score}), do: nil, else: swap_score(index, id, score)
+      [{_id, prev_score} = prev] ->
+        replaced = :ets.select_replace(index, [{prev, [], [{:const, {id, score}}]}])
+        if replaced == 1, do: prev_score, else: swap_score(index, id, score)
+    end
+  end
+
+  defp count_position(table, score) do
+    count_ms = [{
+      {{:"$1", :_}, :_},
+      [{:>, :"$1", {:const, score}}],
+      [true]
+    }]
+    1 + :ets.select_count(table, count_ms)
+  end
 
   # Walks down from the leader until the score is found. The first item found is the best
   # positioned among the tied ones. Any position is lower than :infinity, as atoms are greater
