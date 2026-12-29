@@ -209,16 +209,36 @@ defmodule Rankex do
   Tied items share the same position, the best one among them: scores 30, 20, 20 and 10
   are in positions 1, 2, 2 and 4.
 
-  Returns nil when there is no such score within the first `rank_size` positions.
+  Returns nil when there is no such score.
+
+  It walks the ranking from the leader, so it takes longer for the last positions. See
+  position_in/2 to limit it.
   """
-  def position_in(score, rank_size) do
-    position_in(@table, score, rank_size)
+  def position_in(score) do
+    position_in(@table, score, :infinity)
   end
   @doc """
-  Gives the position/rank for an item with given score (in named table).
+  Gives the position/rank for an item with given score, either in a named table or within the
+  first `max_walk` positions:
+
+      Rankex.position_in(:game, 30)
+      Rankex.position_in(30, 100)
+
+  Returns nil when there is no such score, or it is not within `max_walk`.
   """
-  def position_in(table, score, rank_size) when is_number(score) and is_integer(rank_size) do
-    find_position(table, :ets.last(table), score, 1, rank_size)
+  def position_in(table, score) when is_atom(table) do
+    position_in(table, score, :infinity)
+  end
+  def position_in(score, max_walk) do
+    position_in(@table, score, max_walk)
+  end
+  @doc """
+  Gives the position/rank for an item with given score within the first `max_walk` positions
+  (in named table).
+  """
+  def position_in(table, score, max_walk)
+      when is_number(score) and (is_integer(max_walk) or max_walk == :infinity) do
+    find_position(table, :ets.last(table), score, 1, max_walk)
   end
 
   @doc """
@@ -290,13 +310,14 @@ defmodule Rankex do
   #
 
   # Walks down from the leader until the score is found. The first item found is the best
-  # positioned among the tied ones.
-  defp find_position(_table, _key, _score, position, rank_size) when position > rank_size, do: nil
-  defp find_position(_table, @eot, _score, _position, _rank_size), do: nil
-  defp find_position(table, {current_score, _id} = key, score, position, rank_size) do
+  # positioned among the tied ones. Any position is lower than :infinity, as atoms are greater
+  # than numbers.
+  defp find_position(_table, _key, _score, position, max_walk) when position > max_walk, do: nil
+  defp find_position(_table, @eot, _score, _position, _max_walk), do: nil
+  defp find_position(table, {current_score, _id} = key, score, position, max_walk) do
     cond do
       current_score > score ->
-        find_position(table, :ets.prev(table, key), score, position + 1, rank_size)
+        find_position(table, :ets.prev(table, key), score, position + 1, max_walk)
       current_score == score ->
         position
       true ->

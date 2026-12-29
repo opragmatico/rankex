@@ -133,7 +133,7 @@ defmodule RankexTest do
     assert nil == Rankex.position_in(10, 5)
   end
 
-  test "position_in/2 returns nil when the score is not within rank_size" do
+  test "position_in/2 returns nil when the score is not within max_walk" do
     Rankex.init()
     [id1, id2, id3] = [1001, 1002, 1003]
     Rankex.insert_many([{{30, id1}, "name1"}, {{20, id2}, "name2"}, {{10, id3}, "name3"}])
@@ -146,9 +146,28 @@ defmodule RankexTest do
     assert nil == Rankex.position_in(5, 10)
   end
 
-  test "position_in/2 rejects a table name given as score" do
+  test "position_in walks the whole ranking without max_walk" do
     Rankex.init()
-    assert_raise FunctionClauseError, fn -> Rankex.position_in(:rankex_table, 10) end
+    Rankex.init(:rankex_named)
+    assert nil == Rankex.position_in(10)
+    assert nil == Rankex.position_in(:rankex_named, 10)
+
+    for id <- 1..1_000 do
+      Rankex.insert(id, id, "default")
+      Rankex.insert(:rankex_named, id, id * 2, "named")
+    end
+
+    assert 1 == Rankex.position_in(1_000)
+    assert 1_000 == Rankex.position_in(1)
+    assert 1_000 == Rankex.position_in(1.0)
+    assert nil == Rankex.position_in(0)
+    assert nil == Rankex.position_in(999, 1)
+    assert 2 == Rankex.position_in(999, 2)
+
+    assert 1_000 == Rankex.position_in(:rankex_named, 2)
+    assert nil == Rankex.position_in(:rankex_named, 1)
+    assert 1_000 == Rankex.position_in(:rankex_named, 2, 1_000)
+    assert nil == Rankex.position_in(:rankex_named, 2, 999)
   end
 
   test "position_in/3 uses the named table" do
@@ -179,7 +198,7 @@ defmodule RankexTest do
     assert 5 == Rankex.position_in(10, 10)
     assert [1, 2, 2, 2, 5] == Enum.map(ids, &Rankex.position_by_id/1)
 
-    # a tie is found even when rank_size cuts it
+    # a tie is found even when max_walk cuts it
     assert 2 == Rankex.position_in(20, 2)
   end
 
